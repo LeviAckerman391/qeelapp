@@ -16,7 +16,12 @@ CREATE TABLE IF NOT EXISTS bans(phone TEXT PRIMARY KEY,until INT,perm INT,ts INT
 const app=express(),srv=http.createServer(app),io=require('socket.io')(srv,{maxHttpBufferSize:1e6});
 app.use(express.json({limit:'100kb'}));app.set('trust proxy',1);
 app.use('/uploads',express.static(path.join(__dirname,'uploads'),{index:false,setHeaders:r=>r.setHeader('X-Content-Type-Options','nosniff')}));
-app.use(express.static(path.join(__dirname,'public')));
+require('fs').mkdirSync(path.join(__dirname,'uploads'),{recursive:true});
+// الملفات في الجذر (رفع مسطّح على جيتهاب): نخدم فقط القائمة المسموحة
+const PUB=['index.html','logo.png','icon-192.png','manifest.json','sw.js'];
+const pubDir=require('fs').existsSync(path.join(__dirname,'public'))?path.join(__dirname,'public'):__dirname;
+app.get('/',(q,s)=>s.sendFile(path.join(pubDir,'index.html')));
+PUB.forEach(f=>app.get('/'+f,(q,s)=>s.sendFile(path.join(pubDir,f))));
 const norm=p=>String(p||'').replace(/\D/g,'').replace(/^00/,'');
 const okPhone=p=>/^\d{8,15}$/.test(p);
 function banOf(p){if(p===OWNER)return null;const b=db.prepare('SELECT * FROM bans WHERE phone=?').get(p);if(!b)return null;if(b.perm)return{perm:true};if(b.until>Date.now())return{until:b.until};db.prepare('DELETE FROM bans WHERE phone=?').run(p);return null}
