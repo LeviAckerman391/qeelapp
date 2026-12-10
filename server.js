@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS blocks(frm TEXT,tto TEXT,PRIMARY KEY(frm,tto));
 CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY AUTOINCREMENT,frm TEXT,target TEXT,reason TEXT,ts INT);
 CREATE TABLE IF NOT EXISTS bans(phone TEXT PRIMARY KEY,until INT,perm INT,ts INT);`);
 db.exec('CREATE TABLE IF NOT EXISTS calls(id INTEGER PRIMARY KEY AUTOINCREMENT,frm TEXT,tto TEXT,video INT,ts INT,ans INT DEFAULT 0)');
-for(const q of ['ALTER TABLE users ADD COLUMN username TEXT','ALTER TABLE users ADD COLUMN avatar TEXT','ALTER TABLE users ADD COLUMN last INT','ALTER TABLE msgs ADD COLUMN rep TEXT'])try{db.exec(q)}catch(e){}
+for(const q of ['ALTER TABLE users ADD COLUMN username TEXT','ALTER TABLE users ADD COLUMN avatar TEXT','ALTER TABLE users ADD COLUMN last INT','ALTER TABLE users ADD COLUMN email TEXT','ALTER TABLE msgs ADD COLUMN rep TEXT'])try{db.exec(q)}catch(e){}
 try{db.exec('CREATE UNIQUE INDEX IF NOT EXISTS uname ON users(username)')}catch(e){}
 const online=new Map(),lastCall={};
 function logCall(ev,d,me){const to=norm(d.to);if(ev==='offer')lastCall[me+'>'+to]=Number(db.prepare('INSERT INTO calls(frm,tto,video,ts) VALUES(?,?,?,?)').run(me,to,d.video?1:0,Date.now()).lastInsertRowid);
@@ -38,27 +38,35 @@ const hits=new Map();function limit(key,max,ms){const n=Date.now(),a=(hits.get(k
 // ---- OTP (Twilio Verify, أو وضع التطوير: الكود يظهر في الـconsole)
 const dev=new Map();
 async function tw(ep,form){const r=await fetch(`https://verify.twilio.com/v2/Services/${VER}/${ep}`,{method:'POST',headers:{Authorization:'Basic '+Buffer.from(SID+':'+TOK).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(form)});return r.json()}
+const OWNER_EMAIL=process.env.OWNER_EMAIL||'ahmedbaraka1111111111@gmail.com';
+const GU=process.env.GMAIL_USER,GP=process.env.GMAIL_APP_PASSWORD;let mailer=null;
+if(GU&&GP)try{mailer=require('nodemailer').createTransport({service:'gmail',auth:{user:GU,pass:GP}})}catch(e){console.log('نقص nodemailer: npm install')}
+const mask=e=>e.replace(/^(.).*(@.*)$/,'$1***$2'),okMail=e=>e.length<=100&&/^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/.test(e);
 app.post('/api/otp/send',async(q,s)=>{const p=norm(q.body.phone);if(!okPhone(p))return s.status(400).json({e:'رقم غير صحيح'});
- if(limit('o'+p,3,600000)||limit('i'+q.ip,15,600000))return s.status(429).json({e:'محاولات كثيرة، جرّب بعد قليل'});
+ if(limit('o'+p,5,600000)||limit('i'+q.ip,20,600000))return s.status(429).json({e:'محاولات كثيرة، جرّب بعد قليل'});
  if(banOf(p))return s.status(403).json({e:'هذا الرقم محظور'});
- try{if(SID){const r=await tw('Verifications',{To:'+'+p,Channel:'sms'});if(r.status!=='pending')return s.status(400).json({e:'تعذر إرسال الرسالة'})}
- else{const c=String(crypto.randomInt(100000,999999));dev.set(p,{c,t:Date.now()});console.log('[كود]',p,c);
- // إرسال SMS مجاني من شريحة موبايلك عبر Termux:API (فعّله بـ TERMUX_SMS=1)
- if(process.env.TERMUX_SMS==='1')require('child_process').execFile('termux-sms-send',['-n','+'+p,'رمز QeelApp: '+c+' - لا تشاركه مع أحد'],e=>e&&console.log('فشل SMS:',e.message))}
- s.json({ok:1})}catch(e){s.status(500).json({e:'خطأ في الإرسال'})}});
+ try{if(SID){const r=await tw('Verifications',{To:'+'+p,Channel:'sms'});if(r.status!=='pending')return s.status(400).json({e:'تعذر إرسال الرسالة'});return s.json({ok:1,to:'+'+p})}
+  // الكود يذهب للبريد المربوط بالرقم؛ رقم المالك دائماً لبريد المالك فقط
+  let em=p===OWNER?OWNER_EMAIL:(db.prepare('SELECT email FROM users WHERE phone=?').get(p)||{}).email;
+  const given=String(q.body.email||'').trim().toLowerCase();
+  if(!em){if(!given)return s.json({need:'email'});if(!okMail(given))return s.status(400).json({e:'بريد غير صحيح'});em=given}
+  const c=String(crypto.randomInt(100000,999999));dev.set(p,{c,t:Date.now(),email:em});console.log('[كود]',p,c);
+  if(mailer)await mailer.sendMail({from:'QeelApp <'+GU+'>',to:em,subject:'رمز QeelApp: '+c,text:'رمز التحقق: '+c+'\nصالح 5 دقائق. لا تشاركه مع أحد.'});
+  s.json({ok:1,to:mask(em),dev:!mailer})}catch(e){console.log('mail error',e.message);s.status(500).json({e:'تعذر إرسال البريد'})}});
 app.post('/api/otp/verify',async(q,s)=>{const p=norm(q.body.phone),code=String(q.body.code||'');if(!okPhone(p)||limit('v'+p,6,600000))return s.status(429).json({e:'محاولات كثيرة'});
- let ok=false;try{if(SID){ok=(await tw('VerificationCheck',{To:'+'+p,Code:code})).status==='approved'}else{const d=dev.get(p);ok=d&&d.c===code&&Date.now()-d.t<300000;if(ok)dev.delete(p)}}catch(e){}
+ const pe=(dev.get(p)||{}).email;let ok=false;try{if(SID){ok=(await tw('VerificationCheck',{To:'+'+p,Code:code})).status==='approved'}else{const d=dev.get(p);ok=d&&d.c===code&&Date.now()-d.t<300000;if(ok)dev.delete(p)}}catch(e){}
  if(!ok)return s.status(401).json({e:'الكود غير صحيح'});
  const b=banOf(p);if(b)return s.status(403).json({e:'محظور',ban:b});
  const name=String(q.body.name||'').trim().slice(0,30)||'مستخدم';
  db.prepare('INSERT INTO users(phone,name,created) VALUES(?,?,?) ON CONFLICT(phone) DO NOTHING').run(p,name,Date.now());
+ if(pe)db.prepare('UPDATE users SET email=? WHERE phone=? AND email IS NULL').run(pe,p);
  s.json({token:jwt.sign({p},SECRET,{expiresIn:'60d'}),me:p})});
 // ---- auth
 function auth(q,s,n){try{const p=jwt.verify((q.headers.authorization||'').slice(7),SECRET).p;const b=banOf(p);if(b)return s.status(403).json({ban:b});q.me=p;n()}catch(e){s.status(401).json({e:'auth'})}}
 const adm=(q,s,n)=>q.me===OWNER?n():s.status(403).json({e:'owner only'});
 const up=multer({storage:multer.diskStorage({destination:path.join(__dirname,'uploads'),filename:(q,f,c)=>c(null,crypto.randomBytes(16).toString('hex')+({'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','audio/webm':'.webm','audio/ogg':'.ogg','audio/mp4':'.m4a','video/mp4':'.mp4'}[f.mimetype]||'.bin'))}),
  limits:{fileSize:15e6},fileFilter:(q,f,c)=>c(null,/^(image\/(jpeg|png|webp)|audio\/(webm|ogg|mp4)|video\/mp4)$/.test(f.mimetype))});
-app.post('/api/upload',auth,(q,s)=>{if(limit('u'+q.me,40,600000))return s.status(429).json({e:'كثير'});up.single('f')(q,s,e=>{if(e||!q.file)return s.status(400).json({e:'ملف غير مدعوم'});s.json({url:'/uploads/'+q.file.filename})})});
+app.post('/api/upload',auth,(q,s)=>{if(limit('u'+q.me,400,600000))return s.status(429).json({e:'كثير'});up.single('f')(q,s,e=>{if(e||!q.file)return s.status(400).json({e:'ملف غير مدعوم'});s.json({url:'/uploads/'+q.file.filename})})});
 app.get('/api/boot',auth,(q,s)=>{const m=q.me,gs=db.prepare('SELECT g.* FROM groups g JOIN gm ON gm.gid=g.id WHERE gm.phone=?').all(m);
  s.json({me:m,owner:m===OWNER,users:db.prepare('SELECT phone,name,about,username,avatar,last FROM users').all(),calls:db.prepare('SELECT * FROM calls WHERE frm=@m OR tto=@m ORDER BY ts DESC LIMIT 100').all({m}),online:[...online.keys()],groups:gs.map(g=>({...g,members:db.prepare('SELECT phone FROM gm WHERE gid=?').all(g.id).map(x=>x.phone)})),
  msgs:db.prepare('SELECT * FROM msgs WHERE frm=@m OR tto=@m OR gid IN (SELECT gid FROM gm WHERE phone=@m) ORDER BY ts DESC LIMIT 800').all({m}).reverse(),
@@ -91,7 +99,7 @@ io.use((so,n)=>{try{const p=jwt.verify(so.handshake.auth.token,SECRET).p;if(banO
 io.on('connection',so=>{const me=so.me;so.join(me);online.set(me,(online.get(me)||0)+1);io.emit('presence',{p:me,on:1});
  so.on('disconnect',()=>{const n=(online.get(me)||1)-1;if(n>0)return online.set(me,n);online.delete(me);const t=Date.now();db.prepare('UPDATE users SET last=? WHERE phone=?').run(t,me);io.emit('presence',{p:me,on:0,last:t})});
  const mems=g=>db.prepare('SELECT phone FROM gm WHERE gid=?').all(g).map(x=>x.phone);
- so.on('send',(d,ack)=>{try{if(banOf(me)||limit('m'+me,60,60000))return;const type=['text','image','audio','video'].includes(d.type)?d.type:'text';
+ so.on('send',(d,ack)=>{try{if(banOf(me))return;const type=['text','image','audio','video'].includes(d.type)?d.type:'text';
   const m={id:crypto.randomUUID(),frm:me,tto:d.to?norm(d.to):null,gid:d.gid||null,type,body:String(d.body||'').slice(0,4000),url:String(d.url||'').startsWith('/uploads/')?d.url:null,ts:Date.now(),seen:0,del:0,rep:d.rep?String(d.rep).slice(0,60):null};
   let rc;if(m.gid){if(!mems(m.gid).includes(me))return;m.chat='g'+m.gid;rc=mems(m.gid)}else{if(!okPhone(m.tto)||db.prepare('SELECT 1 FROM blocks WHERE frm=? AND tto=?').get(m.tto,me))return ack&&ack({e:'blocked'});m.chat=[me,m.tto].sort().join('_');rc=[m.tto,me]}
   db.prepare('INSERT INTO msgs(id,chat,frm,tto,gid,type,body,url,ts,seen,del,rep) VALUES(@id,@chat,@frm,@tto,@gid,@type,@body,@url,@ts,@seen,@del,@rep)').run(m);new Set([...rc,me]).forEach(p=>io.to(p).emit('msg',m));ack&&ack({ok:1})}catch(e){}});

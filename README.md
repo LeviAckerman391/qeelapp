@@ -1,8 +1,15 @@
-# QeelApp 1.1
+# QeelApp 1.2
 
-## تشغيل على Termux (مجاني)
-1. نزّل **Termux** و **Termux:API** من F-Droid (مش من Google Play). وفي إعدادات أندرويد اسمح لـ Termux:API بصلاحية **الرسائل SMS**.
-2. في Termux:
+## كود التحقق بالبريد (مجاني)
+- الكود يُرسل لبريد مربوط بالرقم. أول تسجيل يطلب البريد ويربطه بالرقم، وبعدها يذهب الكود لنفس البريد.
+- رقم المالك يذهب كوده دائماً لبريد المالك (OWNER_EMAIL) ولا يمكن تغييره.
+- الإرسال عبر Gmail: فعّل التحقق بخطوتين ثم أنشئ "كلمة مرور تطبيقات" (16 حرفاً) واحفظها في ملف `.mail`:
+```
+printf 'GMAIL_USER=ahmedbaraka1111111111@gmail.com\nGMAIL_APP_PASSWORD=xxxxxxxxxxxxxxxx\n' > .mail
+```
+- بدون `.mail` يعمل وضع التجربة (الكود في server.log).
+
+## Termux
 ```
 pkg install -y git
 git clone https://github.com/LeviAckerman391/qeelapp
@@ -10,8 +17,7 @@ cd qeelapp
 bash termux-setup.sh
 bash start.sh
 ```
-3. هيطلع رابط `https://xxxx.trycloudflare.com`، افتحه وثبّته "إضافة للشاشة الرئيسية". الرابط بيتغير كل مرة تعيد التشغيل.
-4. كود التحقق: بيتبعت SMS من شريحتك للرقم، وبيظهر كمان في `server.log`.
+بعد أي تحديث للكود: `cd qeelapp && git pull && bash start.sh`
 
 ## المتغيرات
-JWT_SECRET (إجباري)، OWNER_PHONE، TERMUX_SMS=1 (SMS من شريحتك)، أو TWILIO_* لـ Twilio، DB_PATH.
+JWT_SECRET، OWNER_PHONE، OWNER_EMAIL، GMAIL_USER، GMAIL_APP_PASSWORD، (اختياري) TWILIO_*، DB_PATH.
