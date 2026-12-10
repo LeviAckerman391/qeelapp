@@ -1,28 +1,17 @@
-# QeelApp
-تطبيق مراسلة: دخول بكود SMS، محادثات، مجموعات، صور، رسائل صوتية، حالات، مكالمات صوت/فيديو (WebRTC)، حظر وبلاغات، ولوحة مالك محمية في السيرفر.
+# QeelApp 1.1
 
-## التشغيل محلياً
+## تشغيل على Termux (مجاني)
+1. نزّل **Termux** و **Termux:API** من F-Droid (مش من Google Play). وفي إعدادات أندرويد اسمح لـ Termux:API بصلاحية **الرسائل SMS**.
+2. في Termux:
 ```
-npm install
-JWT_SECRET=اي-نص-طويل-عشوائي npm start
+pkg install -y git
+git clone https://github.com/LeviAckerman391/qeelapp
+cd qeelapp
+bash termux-setup.sh
+bash start.sh
 ```
-بدون إعدادات Twilio يعمل "وضع التطوير": كود التحقق يظهر في نافذة السيرفر (console).
+3. هيطلع رابط `https://xxxx.trycloudflare.com`، افتحه وثبّته "إضافة للشاشة الرئيسية". الرابط بيتغير كل مرة تعيد التشغيل.
+4. كود التحقق: بيتبعت SMS من شريحتك للرقم، وبيظهر كمان في `server.log`.
 
-## النشر (مهم: GitHub Pages لا يشغّل سيرفر)
-ارفع الملفات على GitHub ثم اربط المستودع بـ Render.com أو Railway أو Fly.io (Web Service، أمر التشغيل `npm start`).
-أضف Disk دائم (Persistent Disk) وضع `DB_PATH=/data/qeel.db`، ومجلد `uploads` على نفس الـ Disk إن أمكن.
-
-## المتغيرات (Environment)
-| المتغير | الوصف |
-|---|---|
-| JWT_SECRET | سر طويل عشوائي (إجباري) |
-| OWNER_PHONE | رقم المالك (الافتراضي 201208345235) |
-| TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_VERIFY_SID | لتفعيل SMS الحقيقي عبر Twilio Verify |
-| DB_PATH | مسار قاعدة البيانات |
-
-## التثبيت كتطبيق
-افتح رابط الموقع على الموبايل ← "إضافة للشاشة الرئيسية" (PWA). لملف APK لاحقاً: Capacitor أو PWABuilder.
-
-## حماية المالك
-- لوحة المالك تُفتح فقط لمن أثبت ملكية الرقم 201208345235 بكود SMS، والتحقق في السيرفر.
-- السيرفر يرفض حظر رقم المالك، والبلاغات لا تحظر أحداً تلقائياً أبداً.
+## المتغيرات
+JWT_SECRET (إجباري)، OWNER_PHONE، TERMUX_SMS=1 (SMS من شريحتك)، أو TWILIO_* لـ Twilio، DB_PATH.
